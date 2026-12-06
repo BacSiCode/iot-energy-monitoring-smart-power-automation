@@ -41,6 +41,9 @@
     .value.ok { color: var(--ok); } .value.bad { color: var(--bad); } .value.warn { color: var(--warn); }
     .row { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-top: 12px; }
     svg { display: block; width: 100%; height: 180px; }
+    .chartwrap { position: relative; }
+    .tag { position: absolute; right: 4px; transform: translateY(-100%); font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--panel); border: 1px solid currentColor; pointer-events: none; white-space: nowrap; }
+    .tag.thr { color: var(--bad); } .tag.cur { color: var(--blue); }
     .controls { display: flex; flex-direction: column; gap: 10px; }
     .btns { display: flex; gap: 8px; flex-wrap: wrap; }
     button { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 9px 12px; font-weight: 700; cursor: pointer; font-size: 13px; }
@@ -96,7 +99,11 @@
   <section class="row">
     <div class="panel">
       <h2>Lịch sử dòng điện (ADC, 60 mẫu gần nhất) · đường đứt = ngưỡng</h2>
-      <svg id="chart" viewBox="0 0 700 180" preserveAspectRatio="none" aria-label="Current history"></svg>
+      <div class="chartwrap">
+        <svg id="chart" viewBox="0 0 700 180" preserveAspectRatio="none" aria-label="Current history"></svg>
+        <span id="tagThr" class="tag thr" hidden></span>
+        <span id="tagCur" class="tag cur" hidden></span>
+      </div>
     </div>
     <div class="panel controls">
       <h2>Điều khiển từ xa</h2>
@@ -211,6 +218,20 @@
     $('chart').innerHTML =
       `<line x1="${P}" x2="${W - P}" y1="${ty}" y2="${ty}" stroke="var(--bad)" stroke-dasharray="6 5" stroke-width="1.5"/>` +
       (values.length ? `<polyline fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linejoin="round" points="${pts}"/>` : '');
+    const amp = (v) => (v / 4095 * 20).toFixed(2) + ' A';
+    const place = (el, v, label) => {
+      el.hidden = false;
+      el.textContent = `${label}: ${Math.round(v)} (${amp(v)})`;
+      el.style.top = (y(v) / H * 100) + '%';
+    };
+    if (threshold) place($('tagThr'), threshold, 'Ngưỡng'); else $('tagThr').hidden = true;
+    if (values.length) {
+      const cur = values[values.length - 1];
+      place($('tagCur'), cur, 'Hiện tại');
+      // hai nhãn quá gần nhau thì đặt nhãn "Hiện tại" xuống dưới đường
+      const close = threshold && Math.abs(y(cur) - y(threshold)) < 22;
+      $('tagCur').style.transform = close ? 'translateY(8px)' : 'translateY(-100%)';
+    } else $('tagCur').hidden = true;
   }
 
   async function refresh() {
