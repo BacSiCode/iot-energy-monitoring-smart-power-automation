@@ -56,6 +56,22 @@
     label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
     .toast { min-height: 18px; font-size: 13px; color: var(--muted); }
     .toast.err { color: var(--bad); }
+    .energy { margin-top: 12px; }
+    .energy .grid { margin-bottom: 12px; }
+    .energy .value { font-size: 22px; }
+    .charts { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
+    .bars { display: flex; align-items: flex-end; gap: 3px; height: 170px; padding-top: 18px; border-bottom: 1px solid var(--line); }
+    .bar { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
+    .bar .fill { width: 100%; background: var(--blue); border-radius: 3px 3px 0 0; min-height: 0; }
+    .bar.now .fill { background: var(--ok); }
+    .bar .val { font-size: 10px; color: var(--muted); line-height: 1.2; margin-bottom: 2px; white-space: nowrap; }
+    .bar-labels { display: flex; gap: 3px; margin-top: 4px; }
+    .bar-labels span { flex: 1 1 0; min-width: 0; text-align: center; font-size: 10px; color: var(--muted); overflow: hidden; }
+    .energy-note { margin-top: 10px; font-size: 12px; color: var(--muted); }
+    details.report { margin-top: 12px; }
+    details.report summary { cursor: pointer; font-weight: 700; font-size: 13px; }
+    .report-tables { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     .events { margin-top: 12px; }
     .events-head { display: flex; justify-content: space-between; align-items: center; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -64,7 +80,7 @@
     .sev-WARNING { color: var(--warn); font-weight: 700; } .sev-ERROR, .sev-CRITICAL { color: var(--bad); font-weight: 700; }
     .sev-DEBUG { color: var(--muted); }
     .table-wrap { max-height: 320px; overflow: auto; }
-    @media (max-width: 860px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row { grid-template-columns: 1fr; } }
+    @media (max-width: 860px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row, .charts, .report-tables { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -121,6 +137,35 @@
         <button class="primary" onclick="setThreshold()">Set</button></div></div>
       <div id="toast" class="toast" aria-live="polite"></div>
     </div>
+  </section>
+
+  <section class="panel energy" id="energy">
+    <div class="events-head">
+      <h2>Thống kê điện năng (ước tính)</h2>
+      <span class="muted" id="energyAssume"></span>
+    </div>
+    <div class="grid">
+      <div class="panel"><h2>Công suất hiện tại</h2><div class="value" id="enNow">-</div><div class="sub" id="enNowSub"></div></div>
+      <div class="panel"><h2>Giờ này</h2><div class="value" id="enHour">-</div><div class="sub" id="enHourSub"></div></div>
+      <div class="panel"><h2>Hôm nay</h2><div class="value" id="enToday">-</div><div class="sub" id="enTodaySub"></div></div>
+      <div class="panel"><h2>Tiết kiệm nhờ tự tắt</h2><div class="value ok" id="enSaved">-</div><div class="sub" id="enSavedSub"></div></div>
+    </div>
+    <div class="charts">
+      <div><h2>Theo giờ · 24 giờ gần nhất (Wh)</h2><div class="bars" id="barsHour"></div><div class="bar-labels" id="labelsHour"></div></div>
+      <div><h2>Theo ngày · 7 ngày gần nhất (Wh)</h2><div class="bars" id="barsDay"></div><div class="bar-labels" id="labelsDay"></div></div>
+    </div>
+    <div class="energy-note" id="energyNote"></div>
+    <details class="report">
+      <summary>Bảng số liệu và xuất CSV</summary>
+      <div class="btns" style="margin-top:10px">
+        <button onclick="downloadCsv('hourly')">Tải CSV theo giờ</button>
+        <button onclick="downloadCsv('daily')">Tải CSV theo ngày</button>
+      </div>
+      <div class="report-tables">
+        <div class="table-wrap"><table><thead><tr><th>Ngày giờ</th><th class="num">Wh</th><th class="num">Phút bật</th><th class="num">Đỉnh (A)</th></tr></thead><tbody id="tblHour"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Ngày</th><th class="num">kWh</th><th class="num">Phút bật</th><th class="num">Tiết kiệm (Wh)</th></tr></thead><tbody id="tblDay"></tbody></table></div>
+      </div>
+    </details>
   </section>
 
   <section class="panel events">
@@ -246,6 +291,60 @@
     }
   }
 
+  let energyData = null;
+  const fmtWh = (wh) => (wh >= 1000 ? (wh / 1000).toFixed(2) + ' kWh' : (wh >= 100 ? Math.round(wh) : wh.toFixed(1)) + ' Wh');
+  const shortWh = (wh) => (wh <= 0 ? '' : wh >= 100 ? String(Math.round(wh)) : wh.toFixed(1));
+
+  function renderBars(barsId, labelsId, rows, labelEvery) {
+    const max = Math.max(1, ...rows.map((r) => r.wh));
+    $(barsId).innerHTML = rows.map((r, i) => {
+      const pct = r.wh > 0 ? Math.max(2, r.wh / max * 100) : 0;
+      const tip = r.key + ': ' + r.wh.toFixed(2) + ' Wh (' + r.kwh.toFixed(4) + ' kWh), bật ' + r.onMinutes + ' phút';
+      return '<div class="bar' + (i === rows.length - 1 ? ' now' : '') + '" title="' + esc(tip) + '">' +
+        '<div class="val">' + esc(shortWh(r.wh)) + '</div><div class="fill" style="height:calc(' + pct.toFixed(1) + '% - 14px);' + (pct === 0 ? 'display:none' : '') + '"></div></div>';
+    }).join('');
+    $(labelsId).innerHTML = rows.map((r, i) => '<span>' + (i % labelEvery === 0 || i === rows.length - 1 ? esc(r.label) : '') + '</span>').join('');
+  }
+
+  function renderEnergy(d) {
+    energyData = d;
+    const a = d.assumptions;
+    $('energyAssume').textContent = 'giả định ' + a.voltage + ' V · PF ' + a.powerFactor;
+    set('enNow', d.nowW.toFixed(0) + ' W');
+    $('enNowSub').textContent = 'dòng × ' + a.voltage + ' V khi relay ON';
+    set('enHour', fmtWh(d.thisHour.wh));
+    $('enHourSub').textContent = 'bật ' + d.thisHour.onMinutes + ' phút · đỉnh ' + d.thisHour.peakA.toFixed(2) + ' A';
+    set('enToday', fmtWh(d.today.wh));
+    $('enTodaySub').textContent = 'bật ' + d.today.onMinutes + ' phút · tổng ' + fmtWh(d.totalWh) + ' từ ' + time(d.since);
+    set('enSaved', fmtWh(d.today.savedWh));
+    $('enSavedSub').textContent = '≈ ' + d.savedTodayCost.toLocaleString('vi-VN') + ' đ hôm nay · tổng ' + fmtWh(d.savedTotalWh);
+    renderBars('barsHour', 'labelsHour', d.hourly, 3);
+    renderBars('barsDay', 'labelsDay', d.daily, 1);
+    $('energyNote').textContent = 'Điện năng = dòng điện × điện áp danh định × thời gian, chỉ tính khi relay ON. Giá trị ước tính cho mô phỏng, không phải số đo công tơ. Tiết kiệm = công suất tải lúc trước khi tự tắt × thời gian đang tắt sau giờ đóng cửa.';
+    $('tblHour').innerHTML = d.hourly.slice().reverse().map((r) => '<tr><td>' + esc(r.key) + 'h</td><td class="num">' + r.wh.toFixed(2) + '</td><td class="num">' + r.onMinutes + '</td><td class="num">' + r.peakA.toFixed(2) + '</td></tr>').join('');
+    $('tblDay').innerHTML = d.daily.slice().reverse().map((r) => '<tr><td>' + esc(r.key) + '</td><td class="num">' + r.kwh.toFixed(3) + '</td><td class="num">' + r.onMinutes + '</td><td class="num">' + r.savedWh.toFixed(1) + '</td></tr>').join('');
+  }
+
+  async function refreshEnergy() {
+    try {
+      const res = await fetch('/api/energy', { cache: 'no-store' });
+      if (res.ok) renderEnergy(await res.json());
+    } catch (err) { /* keep the last values */ }
+  }
+
+  function downloadCsv(kind) {
+    if (!energyData) return;
+    const rows = energyData[kind];
+    const head = 'period,wh,kwh,on_minutes,peak_a,saved_wh';
+    const body = rows.map((r) => [r.key, r.wh, r.kwh, r.onMinutes, r.peakA, r.savedWh].join(','));
+    const url = URL.createObjectURL(new Blob([[head].concat(body).join('\n') + '\n'], { type: 'text/csv' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'energy-' + kind + '.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function send(command, value) {
     const toast = $('toast');
     toast.className = 'toast';
@@ -275,7 +374,9 @@
   $('thresholdInput').addEventListener('blur', () => { setTimeout(() => { editingThreshold = false; }, 300); });
   $('showDebug').addEventListener('change', () => last && renderEvents(last.events || []));
   refresh();
+  refreshEnergy();
   setInterval(refresh, 1000);
+  setInterval(refreshEnergy, 5000);
 </script>
 </body>
 </html>

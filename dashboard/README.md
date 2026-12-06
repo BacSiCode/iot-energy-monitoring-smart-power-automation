@@ -12,6 +12,7 @@ Dashboard **không có logic giả**: mọi giá trị đọc từ `GET /api/sta
 | Chế độ | `mode` / `override_active` |
 | Trạng thái hệ thống + đếm ngược tự tắt | FSM trong Node-RED |
 | Sự kiện mới nhất, event log | `events` (ẩn `STATE_CHANGED` mặc định) |
+| Thống kê điện năng (giờ này, hôm nay, tiết kiệm, biểu đồ giờ/ngày, CSV) | `GET /api/energy` (5 s/lần) |
 | Kết nối | pill **Node-RED** (API) và **Device** (LWT/heartbeat) |
 | Banner đỏ + nút Acknowledge | `alarm.active` / `alarm.acknowledged` |
 

@@ -4,7 +4,7 @@
   "private": true,
   "description": "IoT Project 55 - smart energy monitoring and automatic power shutdown",
   "scripts": {
-    "test": "node --test tests/state-engine.test.js tests/config.test.js",
+    "test": "node --test tests/state-engine.test.js tests/config.test.js tests/energy.test.js",
     "build": "node scripts/build-flows.js && node scripts/sync-wokwi.js",
     "e2e": "node scripts/e2e.js",
     "sim": "node scripts/device-sim.js"

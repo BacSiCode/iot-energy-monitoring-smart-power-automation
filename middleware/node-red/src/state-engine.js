@@ -14,6 +14,9 @@ const HYSTERESIS = 30;
 const RELAY_FEEDBACK_TIMEOUT_MS = 10000;
 const MAX_EVENTS = 100;
 const MAX_HISTORY = 60;
+const ENERGY_MAX_GAP_MS = 10000;   // ignore gaps longer than this (device was silent)
+const ENERGY_KEEP_HOURS = 72;
+const ENERGY_KEEP_DAYS = 31;
 
 const cfg = {
     shutdownDelayMs: numberEnv('AUTO_SHUTDOWN_DELAY_SECONDS', 10) * 1000,
@@ -21,7 +24,9 @@ const cfg = {
     storeSource: textEnv('STORE_STATUS_SOURCE', 'SWITCH'), // SWITCH | SCHEDULE
     safetyMode: textEnv('SAFETY_MODE', 'ALERT_ONLY'),      // ALERT_ONLY | CUTOFF
     openTime: env.get('STORE_OPEN_TIME') || '08:00',
-    closeTime: env.get('STORE_CLOSE_TIME') || '22:00'
+    closeTime: env.get('STORE_CLOSE_TIME') || '22:00',
+    voltage: numberEnv('NOMINAL_VOLTAGE', 220),     // assumed mains voltage for W = V x I x PF
+    powerFactor: numberEnv('POWER_FACTOR', 1)
 };
 
 const now = Date.now();
@@ -64,6 +69,7 @@ return [out.commands, out.events, stateMsg, httpReply];
 function onTelemetry(p) {
     const error = validateTelemetry(p);
     if (error) return logEvent('INVALID_PAYLOAD', 'WARNING', error, { topic: BASE + 'telemetry' });
+    accrueEnergy(); // integrate the previous interval before the new sample replaces it
     markSeen();
     const first = !s.initialized;
     const prev = { presence: s.presence, override: s.override, mode: s.mode };
@@ -140,6 +146,56 @@ function onRelayState(p) {
         logEvent('FAULT_CLEARED', 'INFO', 'RELAY_FEEDBACK_RECEIVED');
     }
     if (changed) logEvent(on ? 'RELAY_ON' : 'RELAY_OFF', 'INFO', 'CHANGED_BY_' + (s.relayChangedBy || 'UNKNOWN'));
+}
+
+// ---------------------------------------------------------------------------
+// Energy statistics: Wh per hour / per day (estimated from current x nominal voltage)
+// ---------------------------------------------------------------------------
+// Energy only counts while the relay is ON. While the after-hours rule keeps the load OFF
+// (AUTO_SHUTDOWN) the avoided energy is estimated from the last measured load power.
+function accrueEnergy() {
+    if (!s.energy) s.energy = newEnergy();
+    const e = s.energy;
+    const dtMs = now - s.lastTelemetry;
+    if (!s.initialized || !s.online || !s.lastTelemetry || dtMs <= 0 || dtMs > ENERGY_MAX_GAP_MS) return;
+    const hours = dtMs / 3600000;
+    const hourBucket = energyBucket(e.hours, bucketKey(now, true));
+    const dayBucket = energyBucket(e.days, bucketKey(now, false));
+    if (s.relay === true && s.currentA !== null) {
+        const watts = s.currentA * cfg.voltage * cfg.powerFactor;
+        const wh = watts * hours;
+        if (watts > 0) e.lastOnW = watts;
+        e.totalWh += wh;
+        for (const b of [hourBucket, dayBucket]) {
+            b.wh += wh;
+            b.onSec += dtMs / 1000;
+            b.peakA = Math.max(b.peakA, s.currentA);
+        }
+    } else if (s.relay === false && s.autoShutdownActive && e.lastOnW > 0) {
+        const saved = e.lastOnW * hours;
+        e.savedTotalWh += saved;
+        hourBucket.savedWh += saved;
+        dayBucket.savedWh += saved;
+    }
+    pruneBuckets(e.hours, ENERGY_KEEP_HOURS);
+    pruneBuckets(e.days, ENERGY_KEEP_DAYS);
+}
+
+function bucketKey(ms, withHour) {
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, '0');
+    const day = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    return withHour ? day + ' ' + pad(d.getHours()) : day;
+}
+
+function energyBucket(map, key) {
+    if (!map[key]) map[key] = { wh: 0, savedWh: 0, onSec: 0, peakA: 0 };
+    return map[key];
+}
+
+function pruneBuckets(map, keep) {
+    const keys = Object.keys(map).sort();
+    for (let i = 0; i < keys.length - keep; i++) delete map[keys[i]];
 }
 
 // ---------------------------------------------------------------------------
@@ -432,6 +488,11 @@ function initialState() {
         autoShutdownActive: false,
         lastCommand: null,
         events: [],
-        history: []
+        history: [],
+        energy: newEnergy()
     };
+}
+
+function newEnergy() {
+    return { since: now, totalWh: 0, savedTotalWh: 0, lastOnW: 0, hours: {}, days: {} };
 }

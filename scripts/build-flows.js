@@ -49,11 +49,13 @@ const flows = [
   fn('api-state', 'Read state', 'api-state.js', 1, 380, 380, [['http-response']]),
   { id: 'api-command-in', type: 'http in', z: TAB, name: 'POST /api/command', url: '/api/command', method: 'post', upload: false, x: 170, y: 420, wires: [['api-command']] },
   fn('api-command', 'To state engine', 'api-command.js', 1, 380, 420, [['state-engine']]),
+  { id: 'api-energy-in', type: 'http in', z: TAB, name: 'GET /api/energy', url: '/api/energy', method: 'get', upload: false, x: 160, y: 460, wires: [['api-energy']] },
+  fn('api-energy', 'Energy report (hour/day)', 'api-energy.js', 1, 380, 460, [['http-response']]),
   { id: 'http-response', type: 'http response', z: TAB, name: 'HTTP response', statusCode: '', headers: {}, x: 900, y: 380, wires: [] },
 
-  { id: 'catch-errors', type: 'catch', z: TAB, name: 'Catch errors', scope: null, uncaught: false, x: 150, y: 480, wires: [['debug-errors']] },
+  { id: 'catch-errors', type: 'catch', z: TAB, name: 'Catch errors', scope: null, uncaught: false, x: 150, y: 540, wires: [['debug-errors']] },
   { id: 'debug-errors', type: 'debug', z: TAB, name: 'Errors', active: true, tosidebar: true, console: true,
-    complete: 'error', targetType: 'msg', statusVal: '', statusType: 'auto', x: 380, y: 480, wires: [] }
+    complete: 'error', targetType: 'msg', statusVal: '', statusType: 'auto', x: 380, y: 540, wires: [] }
 ];
 
 const target = path.join(root, 'middleware/node-red/flows.json');

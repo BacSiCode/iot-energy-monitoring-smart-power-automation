@@ -37,6 +37,7 @@ tự tắt tải khi **đóng cửa + không có người + tải đang bật**,
 - Phát hiện OFFLINE bằng **LWT** và **heartbeat timeout**; FAULT khi relay không phản hồi lệnh.
 - Fallback tại biên: mất MQTT > 30 s thì ESP32 tự áp dụng rule 1 cục bộ.
 - Event log có cấu trúc (100 sự kiện gần nhất, lưu bền qua restart Node-RED).
+- **Thống kê điện năng** theo giờ (24 giờ) và theo ngày (7 ngày), điện năng tiết kiệm nhờ tự tắt, xuất CSV: [docs/architecture/10-energy-statistics.md](docs/architecture/10-energy-statistics.md).
 
 ## 5. Kiến trúc
 
@@ -161,11 +162,11 @@ Logic nằm ở [middleware/node-red/src/](middleware/node-red/src/); `npm run b
 Chi tiết: [middleware/node-red/README.md](middleware/node-red/README.md).
 
 ## 15. Dashboard
-`http://localhost:8080` — hiển thị dòng (A + ADC), ngưỡng, presence, store (nguồn switch/lịch), relay, mode/override, state FSM + đếm ngược, sự kiện mới nhất, trạng thái kết nối API và thiết bị, biểu đồ, event log; điều khiển relay, AUTO/MANUAL, override, ACK, ngưỡng.
+`http://localhost:8080` — hiển thị dòng (A + ADC), ngưỡng, presence, store (nguồn switch/lịch), relay, mode/override, state FSM + đếm ngược, sự kiện mới nhất, trạng thái kết nối API và thiết bị, biểu đồ (có nhãn giá trị ngưỡng và dòng hiện tại), **thống kê điện năng theo giờ/ngày**, event log; điều khiển relay, AUTO/MANUAL, override, ACK, ngưỡng.
 Chi tiết: [dashboard/README.md](dashboard/README.md).
 
 ## 16. Kiểm thử
-- `npm test`: 12 test của state engine (TEST-01…12) + 7 test nhất quán (flows được build từ source, sketch trùng firmware, GPIO khớp sơ đồ, topic downlink được firmware xử lý, không commit secrets).
+- `npm test`: 12 test của state engine (TEST-01…12) + 9 test thống kê điện năng (ENERGY-01…09) + 7 test nhất quán (flows được build từ source, sketch trùng firmware, GPIO khớp sơ đồ, topic downlink được firmware xử lý, không commit secrets).
 - `npm run e2e`: 11 kịch bản trên stack Docker thật với thiết bị ảo (cùng giao thức như firmware).
 - Firmware: `pio run` trong `firmware/esp32` và `simulation/wokwi`.
 
